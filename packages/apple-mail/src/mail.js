@@ -3,6 +3,7 @@ import { statSync } from "node:fs";
 import { dirname } from "node:path";
 import { runAppleScript, asStr, asList, dateSetter } from "@mcps/common";
 import { loadConfig } from "./config.js";
+import { KEYCHAIN_SERVICE, keychainPassword, accountServer, buildDraftMime, imapAppendDraft } from "./imap.js";
 
 /**
  * Vorgabe-Mailboxen, in denen gesucht wird. Format je Eintrag:
@@ -846,6 +847,29 @@ function parseMessageText(text) {
 }
 
 /**
+ * Wie parseMessageText, für eine mit headers: "all" gelesene Nachricht: nimmt
+ * den Kopfzeilenblock aus dem Inhalt und liefert Message-Id und References des
+ * Originals für die Threading-Kopfzeilen der Antwort.
+ * @param {string} text
+ */
+function parseOriginal(text) {
+  const parsed = parseMessageText(text);
+  if (!parsed) return null;
+  let headerLines = [];
+  if (parsed.content.startsWith("Headers (all):\n")) {
+    const end = parsed.content.indexOf("\n\n");
+    headerLines = parsed.content.slice(0, end < 0 ? undefined : end).split("\n").slice(1);
+    parsed.content = end < 0 ? "" : parsed.content.slice(end + 2);
+  }
+  const header = (name) => {
+    const line = headerLines.find((l) => l.toLowerCase().startsWith(name + ":"));
+    return line ? line.slice(name.length + 1).trim() : "";
+  };
+  const midLine = text.match(/^Message-Id: message:%3C(.*)%3E$/m);
+  return { ...parsed, messageId: midLine ? midLine[1] : "", references: header("references") };
+}
+
+/**
  * Zieht aus "Name <a@b.de>" die nackte Adresse, lässt alles andere unverändert.
  * @param {string} sender
  * @returns {string}
@@ -941,19 +965,30 @@ function quoteBlock(original, text, lang) {
  * des Zitats ("Am … schrieb …:" bzw. "On …, … wrote:") folgt `lang`, ohne Angabe
  * wird die Sprache aus dem Antworttext geraten.
  *
- * Bewusst nicht über AppleScripts `reply`: das öffnet immer ein Fenster, und
- * Threading-Header (In-Reply-To) lassen sich per AppleScript ohnehin nicht
- * setzen. Der Entwurf landet also wie bisher ohne Thread-Zuordnung in Mail.
+ * Zwei Wege, den Entwurf abzulegen:
+ *
+ * - **IMAP** (bevorzugt): Liegt für die Absenderadresse ein Passwort im
+ *   Schlüsselbund (Dienst `mcp-apple-mail-imap`, Konto = Adresse), wird die
+ *   MIME-Nachricht selbst gebaut und per APPEND in den Entwurfsordner gelegt.
+ *   Serverdaten kommen aus dem Mail-Konto. Antworten tragen In-Reply-To und
+ *   References und stehen damit im richtigen Verlauf.
+ * - **AppleScript** (Rückfall): Mail packt dabei jeden gesetzten Inhalt in einen
+ *   unsichtbaren `<blockquote type="cite">`. iOS zeigt den Text deshalb als
+ *   Zitat, und beim Senden bekommt der Klartext "> " vor jede Zeile. Nur noch
+ *   für Konten ohne Schlüsselbund-Eintrag und für `visible: true`.
+ *
+ * Bewusst nicht über AppleScripts `reply`: das öffnet immer ein Fenster.
  *
  * Signaturen: `signatures` in config.json, je Konto ein Text. Hängt an den
  * Text an, sobald das Absenderkonto bekannt ist (from oder Original-Mailbox)
- * und `signature` nicht false ist. Mail fügt bei per AppleScript gesetztem
- * Inhalt keine eigene Konto-Signatur an.
+ * und `signature` nicht false ist. Beim IMAP-Weg fügt Mail nichts hinzu, die
+ * Signatur kommt also nur aus config.json. Beim AppleScript-Weg kann Mail
+ * zusätzlich die eigene Konto-Signatur anhängen.
  */
 export async function createDraft({ to = [], cc = [], bcc = [], subject = "", body = "", visible = false, from = "", attachments = [], inReplyTo = "", quote = undefined, signature = true, lang = "", mailboxes = DEFAULT_MAILBOXES }) {
   let original = null;
   if (inReplyTo) {
-    original = parseMessageText(await getMessageById({ messageId: inReplyTo, mailboxes, maxChars: 200000 }));
+    original = parseOriginal(await getMessageById({ messageId: inReplyTo, mailboxes, maxChars: 200000, headers: "all" }));
     if (!original) throw new Error(`Originalmail nicht gefunden: ${inReplyTo}`);
     if (!Array.isArray(to) || to.length === 0) to = [addressOf(original.from)];
     if (!from && original.account) from = original.account;
@@ -981,6 +1016,22 @@ export async function createDraft({ to = [], cc = [], bcc = [], subject = "", bo
     }
     if (!st.isFile()) throw new Error(`Anhang ist keine Datei: ${p}`);
   }
+  if (!visible && senderAccount) {
+    const password = await keychainPassword(senderAccount);
+    const server = password ? await accountServer(senderAccount) : null;
+    if (server) {
+      const fromHeader = /</.test(from) ? from : server.fullName ? `${server.fullName} <${senderAccount}>` : senderAccount;
+      const parentId = original?.messageId ? `<${original.messageId}>` : "";
+      const references = parentId ? [original.references, parentId].filter(Boolean).join(" ") : "";
+      const mime = buildDraftMime({ from: fromHeader, to, cc: cc ?? [], bcc: bcc ?? [], subject, body, inReplyTo: parentId, references, attachments: attList });
+      const box = await imapAppendDraft({ ...server, password, mime });
+      const att = attList.length > 0 ? ` (Anhänge: ${attList.length})` : "";
+      return `draft created: ${subject}${att} [IMAP ${senderAccount}:${box}]`;
+    }
+  }
+  const fallbackNote = visible
+    ? ""
+    : `\nHinweis: per AppleScript angelegt, iOS zeigt den Text als Zitat. Für sauberen Entwurf IMAP-Passwort ablegen: security add-generic-password -s ${KEYCHAIN_SERVICE} -a ${senderAccount || "<adresse>"} -w`;
   const recipients = (kind, list) =>
     (Array.isArray(list) ? list : [])
       .map((a) => `    make new ${kind} at end of ${kind}s with properties {address:${asStr(a)}}`)
@@ -1012,5 +1063,5 @@ ${recipLines}
 ${senderLine}${attBlock}${visible ? "  activate" : "  save m"}
   return ("draft created: " & subj${resultSuffix})
 end tell`;
-  return runAppleScript(script);
+  return (await runAppleScript(script)) + fallbackNote;
 }

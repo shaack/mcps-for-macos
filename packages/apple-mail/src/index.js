@@ -210,7 +210,10 @@ server.registerTool(
       "unter dem Text; quote ersetzt den zitierten Text durch die relevanten Stellen, " +
       "quote: false lässt den Block weg (wenn body schon inline zitiert). Signaturen je " +
       "Konto aus config.json (signatures) werden angehängt. Ohne inReplyTo mindestens " +
-      "eine to-Adresse angeben. Anhänge über attachments als absolute POSIX-Pfade.",
+      "eine to-Adresse angeben. Anhänge über attachments als absolute POSIX-Pfade. " +
+      "Liegt für das Absenderkonto ein IMAP-Passwort im Schlüsselbund (Dienst mcp-apple-mail-imap), " +
+      "wird der Entwurf per IMAP abgelegt (sauberer Klartext, Antworten im Verlauf); sonst per " +
+      "AppleScript, dann zeigt iOS den Text fälschlich als Zitat.",
     inputSchema: {
       to: z.array(z.string()).optional().describe("Empfängeradressen (Pflicht ohne inReplyTo; mit inReplyTo Vorgabe: Absender des Originals)"),
       inReplyTo: z
@@ -240,7 +243,7 @@ server.registerTool(
       visible: z
         .boolean()
         .optional()
-        .describe("Entwurf sichtbar in einem Fenster öffnen statt still im Entwurfsordner ablegen (Vorgabe false)"),
+        .describe("Entwurf sichtbar in einem Fenster öffnen statt still im Entwurfsordner ablegen (Vorgabe false; geht nur per AppleScript, nicht per IMAP)"),
       from: z
         .string()
         .optional()

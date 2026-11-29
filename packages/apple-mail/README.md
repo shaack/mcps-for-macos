@@ -64,6 +64,18 @@ Zwei Fallstricke bei den Vorgaben:
   je Aufruf die passenden Postfächer mitgeben oder die `config.json` erweitern.
   Je mehr Mailboxen in der Vorgabe stehen, desto langsamer wird jede Suche.
 
+### Entwürfe per IMAP
+
+Mail packt jeden per AppleScript gesetzten Inhalt einer neuen Mail in einen unsichtbaren `<blockquote type="cite">`. Auf dem Mac fällt das nicht auf, iOS zeigt den Text aber lila als Zitat, und beim Senden bekommt der Klartext ein `> ` vor jede Zeile. `create_draft` legt Entwürfe deshalb bevorzugt selbst per IMAP in den Entwurfsordner. Antworten tragen dabei `In-Reply-To` und `References` und erscheinen im richtigen Verlauf.
+
+Dafür braucht es je Absenderkonto ein Passwort im Schlüsselbund, Server, Port und Benutzername liest der Server aus dem Mail-Konto:
+
+```bash
+security add-generic-password -s mcp-apple-mail-imap -a shaack@example.com -w
+```
+
+Bei iCloud und Gmail ist das ein App-spezifisches Passwort. Konten ohne Eintrag und `visible: true` laufen weiter über AppleScript, die Rückmeldung des Tools weist dann darauf hin.
+
 ## Beispielabläufe
 
 Zwei Muster, wie sich die Tools kombinieren lassen. Beides sind Beispiele, keine
