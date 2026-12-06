@@ -20,6 +20,15 @@ export const DEFAULT_MAILBOXES = loadConfig().mailboxes ?? [
 ];
 
 /**
+ * Gesendet-Ordner, die list_correspondence ohne eigene mailboxes-Angabe
+ * zusätzlich zu DEFAULT_MAILBOXES durchsucht. Sie stehen getrennt in der
+ * config.json (sentMailboxes), damit sie die übrigen Suchen nicht aufblähen.
+ */
+export const DEFAULT_SENT_MAILBOXES = loadConfig().sentMailboxes ?? [
+  "you@icloud.com:Sent Messages",
+];
+
+/**
  * Listet alle Konten und ihre Mailboxen als "<Konto>:<Mailbox>"-Zeilen.
  * Nützlich, um die exakten Namen für `mailboxes` herauszufinden.
  * @returns {Promise<string>}
@@ -446,7 +455,7 @@ end tell`;
  *   sinnvollerweise INBOX, Archiv UND die Gesendet-Ordner
  * @returns {Promise<string>}
  */
-export async function listCorrespondence({ addressKey, days = 365, mailboxes = DEFAULT_MAILBOXES }) {
+export async function listCorrespondence({ addressKey, days = 365, mailboxes = [...new Set([...DEFAULT_MAILBOXES, ...DEFAULT_SENT_MAILBOXES])] }) {
   if (!addressKey) throw new Error("addressKey angeben.");
   const script = `
 set d1 to (current date) - (${Number(days)} * days)
@@ -468,10 +477,29 @@ tell application "Mail"
         try
           set hits to (messages of mb whose (date received ≥ d1) and (sender contains theKey))
         end try
+        -- Ein whose-Filter auf "address of to recipients" liefert in Mail
+        -- stillschweigend nichts. Deshalb die Nachrichten im Zeitraum holen
+        -- und ihre Empfaenger (An und Kopie) einzeln pruefen.
         set hits2 to {}
+        set recent to {}
         try
-          set hits2 to (messages of mb whose (date received ≥ d1) and (address of to recipients contains theKey))
+          set recent to (messages of mb whose date received ≥ d1)
         end try
+        repeat with m in recent
+          set addrs to {}
+          try
+            set addrs to (address of every to recipient of m)
+          end try
+          try
+            set addrs to addrs & (address of every cc recipient of m)
+          end try
+          repeat with a in addrs
+            if (a as string) contains theKey then
+              set end of hits2 to (contents of m)
+              exit repeat
+            end if
+          end repeat
+        end repeat
         repeat with lst in {hits, hits2}
           repeat with m in lst
             set mid to (message id of m)

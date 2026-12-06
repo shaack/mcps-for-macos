@@ -4,6 +4,9 @@
     "you@icloud.com:INBOX",
     "you@icloud.com:Archive"
   ],
+  "sentMailboxes": [
+    "you@icloud.com:Sent Messages"
+  ],
   "signatures": {
     "you@icloud.com": "Viele Grüße\nVorname Nachname"
   }

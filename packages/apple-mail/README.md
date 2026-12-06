@@ -18,7 +18,7 @@ Installation und Registrierung: siehe [Wurzel-README](../../README.md).
 | `list_mailboxes` | Alle Konten und Mailboxen als `<Konto>:<Mailbox>` auflisten |
 | `list_messages` | Zeitfenster auflisten, neueste zuerst, mit Status (`•` ungelesen, `⚑` geflaggt) und `message:`-URL je Zeile; `unreadOnly` schränkt auf Ungelesenes ein |
 | `search_messages` | Im Zeitfenster nach Absender-Stichworten (`senderKeys`), nur geflaggten Nachrichten oder einer Fahnenfarbe (`flagColor`) suchen, mit Anhangnamen und Flaggen-Markierung (⚑) |
-| `list_correspondence` | Gesamten Schriftwechsel mit einer Adresse chronologisch zeigen, eingegangen und gesendet gemeinsam (`←` / `→`). Braucht die Gesendet-Ordner in `mailboxes`, sonst fehlt die eigene Hälfte |
+| `list_correspondence` | Gesamten Schriftwechsel mit einer Adresse chronologisch zeigen, eingegangen und gesendet gemeinsam (`←` / `→`). Gesendete Mails werden über An und Kopie gefunden; ohne `mailboxes` kommen die Gesendet-Ordner aus `sentMailboxes` dazu |
 | `get_message_by_id` | Eine Nachricht über ihre message id lesen: Kopf mit Empfängern (`To`, `Cc`), Fundort `Konto:Mailbox` und Text; mit `headers: "auth"` zusätzlich die Kopfzeilen für eine Echtheitsprüfung (`Authentication-Results` mit SPF/DKIM/DMARC, `Received`-Kette, `Return-Path`, `Reply-To`), mit `headers: "all"` alle |
 | `get_message_body` | Klartext-Inhalt der ersten passenden Nachricht lesen, gefunden über Betreff oder Absender; Kopf mit Empfängern |
 | `save_attachment` | Ersten passenden Anhang unter festem Zielpfad speichern; Endungsfilter `endsWith` (Vorgabe `.pdf`) |
@@ -57,9 +57,7 @@ die Mailboxen je Tool direkt im `mailboxes`-Parameter.
 
 Zwei Fallstricke bei den Vorgaben:
 
-- **Gesendet-Ordner** stehen meist nicht in der Vorgabe, weil sie die meisten
-  Suchen nur aufblähen. `list_correspondence` braucht sie aber, sonst zeigt es
-  nur die eingegangene Hälfte. Dort `mailboxes` explizit mit Gesendet übergeben.
+- **Gesendet-Ordner** stehen meist nicht in der Vorgabe, weil sie die meisten Suchen nur aufblähen. `list_correspondence` braucht sie aber, sonst zeigt es nur die eingegangene Hälfte. Dafür gibt es in der `config.json` den eigenen Schlüssel `sentMailboxes`; `list_correspondence` nimmt diese Ordner ohne `mailboxes`-Angabe automatisch dazu.
 - **Postfächer je Aufgabe.** Die Vorgabe deckt selten alle Konten ab. Entweder
   je Aufruf die passenden Postfächer mitgeben oder die `config.json` erweitern.
   Je mehr Mailboxen in der Vorgabe stehen, desto langsamer wird jede Suche.

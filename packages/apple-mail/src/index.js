@@ -396,7 +396,8 @@ server.registerTool(
       "zuerst), eingegangene und selbst gesendete Nachrichten gemeinsam: " +
       "\"YYYY-MM-DD HH:MM | ← bzw. → | Betreff | message:%3Cid%3E\". Damit sieht man den " +
       "ganzen Verlauf mit einem Gegenüber auf einen Blick. In mailboxes gehören dafür " +
-      "Posteingang, Archiv UND die Gesendet-Ordner.",
+      "Posteingang, Archiv UND die Gesendet-Ordner. Ohne mailboxes gelten die " +
+      "Vorgabe-Mailboxen plus die Gesendet-Ordner aus sentMailboxes der config.json.",
     inputSchema: {
       addressKey: z
         .string()
@@ -410,7 +411,7 @@ server.registerTool(
       mailboxes: z
         .array(z.string())
         .optional()
-        .describe("Zu durchsuchende Mailboxen, inkl. Gesendet. Vorgabe wie bei search_messages."),
+        .describe("Zu durchsuchende Mailboxen, inkl. Gesendet. Vorgabe: Standard-Mailboxen plus sentMailboxes."),
     },
   },
   (args) => run(() => listCorrespondence(args))
