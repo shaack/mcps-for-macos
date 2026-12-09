@@ -1,9 +1,12 @@
 {
   "name": "@mcps/common",
   "version": "0.1.0",
-  "description": "Gemeinsame Helfer für die macOS-MCP-Server (AppleScript, Kommando-Ausführung).",
+  "description": "Gemeinsame Helfer für die macOS-MCP-Server (AppleScript, Kommando-Ausführung, Entwurfs-MIME und Antwortzitate).",
   "type": "module",
   "exports": {
     ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
   }
 }

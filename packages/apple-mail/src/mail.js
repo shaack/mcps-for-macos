@@ -1,9 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import { statSync } from "node:fs";
 import { dirname } from "node:path";
-import { runAppleScript, asStr, asList, dateSetter } from "@mcps/common";
+import { runAppleScript, asStr, asList, dateSetter, DraftMime, ReplyQuote } from "@mcps/common";
 import { loadConfig } from "./config.js";
-import { KEYCHAIN_SERVICE, keychainPassword, accountServer, buildDraftMime, imapAppendDraft } from "./imap.js";
+import { KEYCHAIN_SERVICE, keychainPassword, accountServer, imapAppendDraft } from "./imap.js";
+
+const { normalizeMessageId, unfoldHeaders, addressOf, replySubject, guessLang, quoteBlock } = ReplyQuote;
 
 /**
  * Vorgabe-Mailboxen, in denen gesucht wird. Format je Eintrag:
@@ -682,45 +684,10 @@ const AUTH_HEADERS = [
   "delivered-to",
 ];
 
-/**
- * Fügt gefaltete Kopfzeilen (Fortsetzung beginnt mit Leerzeichen/Tab) zu je
- * einer Zeile zusammen.
- * @param {string} raw
- * @returns {string[]}
- */
-function unfoldHeaders(raw) {
-  const lines = [];
-  for (const line of raw.replace(/\r/g, "").split("\n")) {
-    if (/^[ \t]/.test(line) && lines.length > 0) {
-      lines[lines.length - 1] += " " + line.trim();
-    } else if (line.trim() !== "") {
-      lines.push(line);
-    }
-  }
-  return lines;
-}
-
 /** @param {string} line */
 function isAuthHeader(line) {
   const name = line.slice(0, line.indexOf(":")).trim().toLowerCase();
   return AUTH_HEADERS.includes(name);
-}
-
-/**
- * Normalisiert eine message id: akzeptiert die rohe id, "<id>" und die
- * klickbare "message:%3Cid%3E"-URL, liefert die nackte id ohne Klammern.
- * @param {string} raw
- * @returns {string}
- */
-function normalizeMessageId(raw) {
-  let id = String(raw ?? "").trim();
-  id = id.replace(/^message:(\/\/)?/i, "");
-  try {
-    id = decodeURIComponent(id);
-  } catch {
-    // schon dekodiert (z. B. nacktes "<id>" mit %-fremden Zeichen) — so lassen
-  }
-  return id.replace(/^</, "").replace(/>$/, "");
 }
 
 /**
@@ -898,86 +865,6 @@ function parseOriginal(text) {
 }
 
 /**
- * Zieht aus "Name <a@b.de>" die nackte Adresse, lässt alles andere unverändert.
- * @param {string} sender
- * @returns {string}
- */
-function addressOf(sender) {
-  const m = String(sender ?? "").match(/<([^>]+)>/);
-  return m ? m[1].trim() : String(sender ?? "").trim();
-}
-
-/**
- * Antwort-Betreff: vorhandenes Re:/AW:/Fwd:-Präfix bleibt, sonst "Re: " davor.
- * @param {string} subject
- * @returns {string}
- */
-function replySubject(subject) {
-  const subj = String(subject ?? "").trim();
-  return /^(re|aw|wg|fwd?):/i.test(subj) ? subj : `Re: ${subj}`;
-}
-
-/**
- * Rät die Sprache einer Antwort aus dem Text: Deutsch oder Englisch, über
- * häufige Funktionswörter. Bei Gleichstand oder zu wenig Text Deutsch.
- * @param {string} text
- * @returns {"de"|"en"}
- */
-function guessLang(text) {
-  const words = String(text ?? "").toLowerCase().match(/[a-zäöüß']+/g) ?? [];
-  const de = new Set(["und", "der", "die", "das", "nicht", "ist", "sie", "ich", "mit", "für", "ein", "eine", "dass", "wird", "auf", "bei", "grüße", "hallo", "danke", "bitte"]);
-  const en = new Set(["and", "the", "not", "is", "you", "your", "with", "for", "that", "are", "this", "have", "hello", "thanks", "regards", "please", "games", "game", "it"]);
-  let d = 0, e = 0;
-  for (const w of words) {
-    if (de.has(w)) d++;
-    if (en.has(w)) e++;
-  }
-  return e > d ? "en" : "de";
-}
-
-const MONTHS = {
-  de: ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."],
-  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-};
-
-/**
- * Kopfzeile des Zitats wie Mail sie schreibt, je Sprache:
- *   de: "Am 3. Okt. 2026 um 21:13 schrieb Name <a@b>:"
- *   en: "On 3. Oct 2026, at 21:13, Name <a@b> wrote:"
- * Grundlage ist die DateIso-Zeile aus getMessageById; fehlt sie, der
- * AppleScript-Datumstext.
- * @param {{ from: string, date: string, dateIso?: string }} original
- * @param {"de"|"en"} lang
- * @returns {string}
- */
-function quoteHeader(original, lang) {
-  const m = String(original.dateIso ?? "").match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/);
-  let when;
-  if (m) {
-    const [, y, mo, d, hm] = m;
-    const month = MONTHS[lang][parseInt(mo, 10) - 1];
-    when = lang === "en" ? `${parseInt(d, 10)}. ${month} ${y}, at ${hm}` : `${parseInt(d, 10)}. ${month} ${y} um ${hm}`;
-  } else {
-    when = original.date;
-  }
-  return lang === "en" ? `On ${when}, ${original.from} wrote:` : `Am ${when} schrieb ${original.from}:`;
-}
-
-/**
- * Zitatblock im Stil von Mail: Kopfzeile, Leerzeile und Text, alles mit "> "
- * davor, leere Zeilen als ">".
- * @param {{ from: string, date: string, dateIso?: string }} original
- * @param {string} text
- * @param {"de"|"en"} lang
- * @returns {string}
- */
-function quoteBlock(original, text, lang) {
-  const lines = String(text ?? "").replace(/\r\n?/g, "\n").trim().split("\n");
-  const quoted = lines.map((l) => (l.trim() === "" ? ">" : `> ${l.replace(/\s+$/, "")}`)).join("\n");
-  return `> ${quoteHeader(original, lang)}\n>\n${quoted}`;
-}
-
-/**
  * Legt einen **Entwurf** an. Sendet bewusst NICHT: Empfänger, Betreff und Text
  * sind ausgefüllt, das Abschicken macht der Nutzer selbst in Mail. Vorgabe ist
  * ein stiller Entwurf im Entwurfsordner ohne Fenster (`visible: true` öffnet
@@ -1051,7 +938,7 @@ export async function createDraft({ to = [], cc = [], bcc = [], subject = "", bo
       const fromHeader = /</.test(from) ? from : server.fullName ? `${server.fullName} <${senderAccount}>` : senderAccount;
       const parentId = original?.messageId ? `<${original.messageId}>` : "";
       const references = parentId ? [original.references, parentId].filter(Boolean).join(" ") : "";
-      const mime = buildDraftMime({ from: fromHeader, to, cc: cc ?? [], bcc: bcc ?? [], subject, body, inReplyTo: parentId, references, attachments: attList });
+      const mime = DraftMime.build({ from: fromHeader, to, cc: cc ?? [], bcc: bcc ?? [], subject, body, inReplyTo: parentId, references, attachments: attList });
       const box = await imapAppendDraft({ ...server, password, mime });
       const att = attList.length > 0 ? ` (Anhänge: ${attList.length})` : "";
       return `draft created: ${subject}${att} [IMAP ${senderAccount}:${box}]`;
