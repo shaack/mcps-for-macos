@@ -1,0 +1,21 @@
+{
+  "name": "@mcps/imap-mail",
+  "version": "0.1.0",
+  "description": "MCP-Server, der konfigurierte Mail-Konten direkt per IMAP liest und Entwürfe ablegt, ohne Apple Mail.",
+  "type": "module",
+  "bin": {
+    "mcp-imap-mail": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.js\"",
+    "inspect": "npx @modelcontextprotocol/inspector node src/index.js"
+  },
+  "dependencies": {
+    "@mcps/common": "*",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "imapflow": "^1.2.0",
+    "mailparser": "^3.7.0",
+    "zod": "^3.23.8"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "accounts": [
+    {
+      "address": "assistant@example.com",
+      "name": "Vorname Nachname",
+      "host": "imap.example.com",
+      "port": 993,
+      "secure": true,
+      "mailboxes": ["INBOX", "Archive"],
+      "sentMailboxes": ["Sent"],
+      "draftsMailbox": "Drafts",
+      "signature": "Viele Grüße\nVorname Nachname",
+      "password": { "keychain": "imap-mail" }
+    }
+  ],
+  "attachmentDirs": []
+}
